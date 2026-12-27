@@ -23,10 +23,12 @@ async function equal(a,b) {
 function headers(nonce) {
   return {'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store, private, max-age=0','Pragma':'no-cache','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','X-Robots-Tag':'noindex, nofollow','Content-Security-Policy':"default-src 'none'; style-src 'nonce-"+nonce+"'; script-src 'nonce-"+nonce+"'; form-action 'self' https://auth.polar.com; base-uri 'none'; frame-ancestors 'none'"};
 }
-function html(title,body,{status=200,clear=false,clean=false}={}) {
+function html(title,body,{status=200,clear=false,clean=false,form=false}={}) {
   const nonce=random(), h=new Headers(headers(nonce));
+  // Allow the same-origin form POST to carry its Origin header. Cross-origin referrers remain blocked.
+  if(form) h.set('Referrer-Policy','same-origin');
   if(clear) h.set('Set-Cookie',COOKIE+'=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0');
-  return new Response(`<!doctype html><html lang="fi"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title><style nonce="${nonce}">*{box-sizing:border-box}body{font:16px/1.55 system-ui,sans-serif;background:#f0f5f5;color:#142a35;margin:0}main{max-width:640px;margin:auto;padding:24px 16px}h1{font-size:26px;line-height:1.2}section,form{background:white;border:1px solid #d5e0e0;border-radius:16px;padding:18px;margin:16px 0}label{display:block;font-weight:650;margin-top:12px}input,select,button{width:100%;font:inherit;padding:12px;margin:5px 0 12px;border-radius:8px;border:1px solid #819899}button{background:#087e68;color:white;font-weight:700;border:0}small{color:#405c65}dt{font-weight:bold}dd{margin:0 0 12px}a{color:#006d59}</style><main><small>Polar Activity Analytics · V4-aktiivisuus</small><h1>${esc(title)}</h1>${body}</main>${clean?`<script nonce="${nonce}">history.replaceState(null,'','/')</script>`:''}</html>`,{status,headers:h});
+  return new Response(`<!doctype html><html lang="fi"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title><style nonce="${nonce}">*{box-sizing:border-box}body{font:16px/1.55 system-ui,sans-serif;background:#f0f5f5;color:#142a35;margin:0}main{max-width:640px;margin:auto;padding:24px 16px}h1{font-size:26px;line-height:1.2}section,form{background:white;border:1px solid #d5e0e0;border-radius:16px;padding:18px;margin:16px 0}label{display:block;font-weight:650;margin-top:12px}input,select,button{width:100%;font:inherit;padding:12px;margin:5px 0 12px;border-radius:8px;border:1px solid #819899}button{background:#087e68;color:white;font-weight:700;border:0}small{color:#405c65}dt{font-weight:bold}dd{margin:0 0 12px}a{color:#006d59}</style><main><small>Polar Activity Analytics · V4-aktiivisuus · 1.0.1</small><h1>${esc(title)}</h1>${body}</main>${clean?`<script nonce="${nonce}">history.replaceState(null,'','/')</script>`:''}</html>`,{status,headers:h});
 }
 const fail=(msg,status=400,clear=false)=>html('Testi ei valmistunut','<section>'+esc(msg)+'</section><p><a href="/">Palaa aloitukseen</a></p>',{status,clear,clean:clear});
 function bounds(year,now=Date.now()) {
@@ -110,11 +112,12 @@ export default {async fetch(request,env) {
     if(request.method==='GET'&&u.pathname==='/') {
       const current=new Date().getUTCFullYear();
       const years=Array.from({length:Math.min(5,current-2022+1)},(_,i)=>current-i);
-      return html('Polar V4 – aktiivisuushistoria','<p>Yksi kirjautuminen riittää valittujen vuosien tarkistukseen.</p><form method="post" action="/start"><label for="year">Ajanjakso</label><select id="year" name="year"><option value="recent">Viimeiset kolme kalenterivuotta</option>'+years.map(y=>'<option>'+y+'</option>').join('')+'</select><label for="password">Erillinen yhteyssalasana</label><input id="password" name="password" type="password" autocomplete="off" required maxlength="512"><button type="submit">Yhdistä Polariin</button><small>Pyydetään vain aktiivisuustietojen lukuoikeus.</small></form><p><small>Aktiivisuusnäytteet käsitellään hetkellisesti Cloudflaressa. Palvelulla ei ole tietokantaa. Nykyinen sovellus ei muutu.</small></p>');
+      return html('Polar V4 – aktiivisuushistoria','<p>Yksi kirjautuminen riittää valittujen vuosien tarkistukseen.</p><form method="post" action="/start"><label for="year">Ajanjakso</label><select id="year" name="year"><option value="recent">Viimeiset kolme kalenterivuotta</option>'+years.map(y=>'<option>'+y+'</option>').join('')+'</select><label for="password">Erillinen yhteyssalasana</label><input id="password" name="password" type="password" autocomplete="off" required maxlength="512"><button type="submit">Yhdistä Polariin</button><small>Pyydetään vain aktiivisuustietojen lukuoikeus.</small></form><p><small>Aktiivisuusnäytteet käsitellään hetkellisesti Cloudflaressa. Palvelulla ei ole tietokantaa. Nykyinen sovellus ei muutu.</small></p>',{form:true});
     }
     if(request.method==='POST'&&u.pathname==='/start') {
-      if(request.headers.get('Origin')!==env.BASE_URL || !request.headers.get('Content-Type')?.startsWith('application/x-www-form-urlencoded')) return fail('Pyyntö hylättiin.',403);
-      const body=await request.text(); if(body.length>2048)return fail('Pyyntö hylättiin.',400);
+      if(request.headers.get('Origin')!==env.BASE_URL) return fail('Lomakkeen alkuperää ei voitu varmistaa. Avaa yhteystyökalu suoraan Chromessa ja yritä uudelleen (4010).',403);
+      if(!request.headers.get('Content-Type')?.startsWith('application/x-www-form-urlencoded')) return fail('Lomakkeen tietomuoto ei kelpaa (4011).',403);
+      const body=await request.text(); if(body.length>8192)return fail('Lomakkeen sisältö on liian pitkä (4012).',400);
       const p=new URLSearchParams(body);
       if(!await equal(p.get('password'),env.TEST_PASSWORD))return fail('Testisalasana ei täsmää.',403);
       const yearStr=p.get('year')||'', year=Number(yearStr);
