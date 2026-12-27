@@ -1,0 +1,13 @@
+{
+  "name": "polar-v4-test",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-27",
+  "workers_dev": true,
+  "preview_urls": false,
+  "keep_vars": true,
+  "observability": {
+    "enabled": false,
+    "logs": { "enabled": false, "invocation_logs": false },
+    "traces": { "enabled": false }
+  }
+}
