@@ -28,7 +28,7 @@ function html(title,body,{status=200,clear=false,clean=false,form=false}={}) {
   // Allow the same-origin form POST to carry its Origin header. Cross-origin referrers remain blocked.
   if(form) h.set('Referrer-Policy','same-origin');
   if(clear) h.set('Set-Cookie',COOKIE+'=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0');
-  return new Response(`<!doctype html><html lang="fi"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title><style nonce="${nonce}">*{box-sizing:border-box}body{font:16px/1.55 system-ui,sans-serif;background:#f0f5f5;color:#142a35;margin:0}main{max-width:640px;margin:auto;padding:24px 16px}h1{font-size:26px;line-height:1.2}section,form{background:white;border:1px solid #d5e0e0;border-radius:16px;padding:18px;margin:16px 0}label{display:block;font-weight:650;margin-top:12px}input,select,button{width:100%;font:inherit;padding:12px;margin:5px 0 12px;border-radius:8px;border:1px solid #819899}button{background:#087e68;color:white;font-weight:700;border:0}small{color:#405c65}dt{font-weight:bold}dd{margin:0 0 12px}a{color:#006d59}</style><main><small>Polar Activity Analytics · V4-aktiivisuus · 1.0.1</small><h1>${esc(title)}</h1>${body}</main>${clean?`<script nonce="${nonce}">history.replaceState(null,'','/')</script>`:''}</html>`,{status,headers:h});
+  return new Response(`<!doctype html><html lang="fi"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title><style nonce="${nonce}">*{box-sizing:border-box}body{font:16px/1.55 system-ui,sans-serif;background:#f0f5f5;color:#142a35;margin:0}main{max-width:640px;margin:auto;padding:24px 16px}h1{font-size:26px;line-height:1.2}section,form{background:white;border:1px solid #d5e0e0;border-radius:16px;padding:18px;margin:16px 0}label{display:block;font-weight:650;margin-top:12px}input,select,button{width:100%;font:inherit;padding:12px;margin:5px 0 12px;border-radius:8px;border:1px solid #819899}button{background:#087e68;color:white;font-weight:700;border:0}small{color:#405c65}dt{font-weight:bold}dd{margin:0 0 12px}a{color:#006d59}</style><main><small>Polar Activity Analytics · V4-aktiivisuus · 1.0.2</small><h1>${esc(title)}</h1>${body}</main>${clean?`<script nonce="${nonce}">history.replaceState(null,'','/')</script>`:''}</html>`,{status,headers:h});
 }
 const fail=(msg,status=400,clear=false)=>html('Testi ei valmistunut','<section>'+esc(msg)+'</section><p><a href="/">Palaa aloitukseen</a></p>',{status,clear,clean:clear});
 function bounds(year,now=Date.now()) {
@@ -44,38 +44,109 @@ async function get(path,token,from,to,features) {
   try {
     const r=await fetch(u,{headers:{Accept:'application/json',Authorization:'Bearer '+token},redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(12000)});
     if(!r.ok) return {error:'HTTP '+r.status};
-    try{return {data:await r.json()}}catch{return {error:'Virheellinen JSON'}}
+    try{return {status:r.status,data:await r.json()}}catch{return {error:'Virheellinen JSON (HTTP '+r.status+')'}}
   } catch{return {error:'Yhteys tai aikakatkaisu'}}
 }
+// The API example uses activities.activityDays. Accept other explicit list/map forms
+// without interpreting error objects, unrelated lists, or ambiguous values as dates.
+const keyName=k=>k.replace(/[_-]/g,'').toLowerCase();
+const pick=(obj,...names)=>obj&&typeof obj==='object'&&!Array.isArray(obj)?Object.entries(obj).find(([k])=>names.includes(keyName(k)))?.[1]:undefined;
+function dayDate(v){
+  if(typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(dateMs(v))&&fmt(dateMs(v))===v)return v;
+  if(v&&typeof v==='object'&&!Array.isArray(v)){
+    const y=pick(v,'year'),m=pick(v,'month'),d=pick(v,'day');
+    if([y,m,d].every(x=>Number.isInteger(x))&&y>=1900&&y<=2100&&m>=1&&m<=12&&d>=1&&d<=31)return dayDate(String(y)+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0'));
+  }
+  return null;
+}
+function rowDate(row){return dayDate(row)||dayDate(pick(row,'date','activitydate','day','localdate'));}
+const wrappers=new Set(['activities','activitydays','days','dates','activitydates','availabledates','dailyactivity','dailyactivities','data','result','response','items','activityday','activity','list','activitylist','payload','activitydata','dailyactivitydata','availabledays','results','body','content','records','entries','responsebody']);
+function activityRows(data,from,to){
+  const found=[]; let nodes=0;
+  function walk(v,depth,allowEmpty){
+    if(depth>5||++nodes>80)return;
+    if(Array.isArray(v)){
+      if(v.length===0){if(allowEmpty)found.push([]);return;}
+      if(v.length>1000)return;
+      const rows=v.map(r=>({date:rowDate(r),row:r}));
+      if(rows.every(r=>r.date&&r.date>=from&&r.date<to))found.push(rows);
+      return;
+    }
+    if(!v||typeof v!=='object')return;
+    if(pick(v,'error','errors','errorcode')!==undefined)return;
+    const date=rowDate(v);
+    if(date&&date>=from&&date<to){found.push([{date,row:v}]);return;}
+    const entries=Object.entries(v);
+    if(entries.length&&entries.length<=1000&&entries.every(([k,r])=>dayDate(k)&&k>=from&&k<to&&r&&typeof r==='object')){
+      found.push(entries.map(([date,row])=>({date,row})));return;
+    }
+    for(const [k,val] of entries)if(wrappers.has(keyName(k)))walk(val,depth+1,['activities','activitydays','days','dates','activitydates','availabledates','dailyactivities','activitylist','availabledays'].includes(keyName(k)));
+  }
+  walk(data,0,true);
+  // A nonempty match is preferred; conflicting lists are not merged blindly.
+  const positive=found.filter(r=>r.length);
+  if(positive.length>1){
+    const signature=r=>[...new Set(r.map(x=>x.date))].sort().join(',');
+    if(positive.some(r=>signature(r)!==signature(positive[0])))return null;
+  }
+  return positive[0]??found[0]??null;
+}
+// Strict structural diagnostics only: never emit values, identifiers or unknown property names.
+const fieldWhitelist=new Set([...wrappers,'date','activitydate','day','localdate','year','month','activitiesperdevice','activitysamples','stepsamples','metsamples','activityinfos','sportinfos','inactivityinfos','device','devices','steps','mets','interval','starttime','target','physicalinformation','error','errors','errorcode','status','message','success','code','metadata','pagination','count','total','contents','content','value','values','records','entries','body','activitydata','dailyactivitydata','results','responsebody','availabledays']);
+function schema(v,depth=0){
+  if(v===null)return 'null';
+  if(Array.isArray(v))return 'taulukko('+v.length+')'+(v.length&&depth<3?'['+schema(v[0],depth+1)+']':'');
+  if(typeof v==='object'){
+    const entries=Object.entries(v);
+    if(depth>=3)return 'objekti('+entries.length+')';
+    const known=entries.filter(([k])=>fieldWhitelist.has(keyName(k))).slice(0,12);
+    const hidden=entries.length-known.length;
+    return '{'+known.map(([k,x])=>keyName(k)+':'+schema(x,depth+1)).join(', ')+(hidden?(known.length?', ':'')+hidden+' muuta kenttää':'')+'}';
+  }
+  return typeof v;
+}
 function sampleFlags(day) {
-  const samples=Array.isArray(day?.activitiesPerDevice)?day.activitiesPerDevice.flatMap(d=>Array.isArray(d?.activitySamples)?d.activitySamples:[]):[];
+  const devices=pick(day,'activitiesperdevice','devices');
+  const samples=Array.isArray(devices)?devices.flatMap(d=>{const a=pick(d,'activitysamples','samples');return Array.isArray(a)?a:[]}):[];
+  const direct=pick(day,'activitysamples','samples');
+  if(Array.isArray(direct))samples.push(...direct);
   const valid = v => typeof v==='number' && Number.isFinite(v) && v>=0;
   const interval = v => (typeof v==='string'||typeof v==='number') && String(v).trim()!=='' && Number.isFinite(Number(v)) && Number(v)>0;
-  return {steps:samples.some(s=>interval(s?.stepSamples?.interval)&&Array.isArray(s?.stepSamples?.steps)&&s.stepSamples.steps.some(valid)),activity:samples.some(s=>Array.isArray(s?.activityInfos)&&s.activityInfos.some(x=>typeof x?.activityClass==='string'&&typeof x?.time==='string')),met:samples.some(s=>interval(s?.metSamples?.interval)&&Array.isArray(s?.metSamples?.mets)&&s.metSamples.mets.some(valid))};
+  const series=(s,name,values)=>{const a=pick(s,name);const v=pick(a,values);return interval(pick(a,'interval'))&&Array.isArray(v)&&v.some(valid);};
+  return {steps:samples.some(s=>series(s,'stepsamples','steps')),activity:samples.some(s=>{const arr=pick(s,'activityinfos');return Array.isArray(arr)&&arr.some(x=>typeof pick(x,'activityclass')==='string'&&typeof pick(x,'time')==='string')}),met:samples.some(s=>series(s,'metsamples','mets'))};
 }
 async function diagnose(year,token,now=Date.now()) {
-  const windows=bounds(year,now), dates=new Set(), errors=[];
+  const windows=bounds(year,now), dates=new Set(), errors=[], structures=new Set();
   let ok=0;
   for(let i=0;i<windows.length;i+=3){
     const results=await Promise.all(windows.slice(i,i+3).map(async ([from,to])=>({from,to,r:await get('/activity/list',token,from,to)})));
     for(const {from,to,r} of results){
-      const arr=r.data?.activities?.activityDays;
-      if(!Array.isArray(arr)){errors.push(r.error||'Tuntematon vastausrakenne');continue}
+      const arr=activityRows(r.data,from,to);
+      if(!arr){errors.push(r.error||'Tuntematon vastausrakenne (HTTP '+r.status+')');if(!r.error&&structures.size<3)structures.add(schema(r.data));continue}
       ok++;
-      for(const d of arr) if(typeof d?.date==='string' && /^\d{4}-\d{2}-\d{2}$/.test(d.date) && Number.isFinite(dateMs(d.date)) && fmt(dateMs(d.date))===d.date && d.date>=from&&d.date<to) dates.add(d.date);
+      for(const d of arr)dates.add(d.date);
     }
     if(errors.some(x=>['HTTP 401','HTTP 403','HTTP 429'].includes(x))) break;
   }
   const sorted=[...dates].sort();
   const january=year===2026?sorted.find(d=>d==='2026-01-03')||sorted.find(d=>d.startsWith('2026-01-')):null;
-  const selected=[...new Set([january||sorted[0],sorted.at(-1)].filter(Boolean))];
+  // Even if listing is unrecognized, attempt one specific historical day.
+  const fallback=year===2026?'2026-01-03':year===2025?'2025-12-01':year+'-06-01';
+  const fallbackAllowed=windows.some(([a,b])=>fallback>=a&&fallback<b);
+  const blocked=errors.some(x=>['HTTP 401','HTTP 403','HTTP 429'].includes(x));
+  const selected=blocked?[]:[...new Set([january||sorted[0]||(!ok&&fallbackAllowed?fallback:null),sorted.at(-1)].filter(Boolean))];
   const examples=await Promise.all(selected.map(async date=>{
-    const r=await get('/activity/list',token,date,fmt(dateMs(date)+DAY),'samples');
-    const arr=r.data?.activities?.activityDays;
-    const d=Array.isArray(arr)?arr.find(x=>x?.date===date):null;
-    return {date,...(d?sampleFlags(d):{error:r.error||'Päivän tiedot puuttuvat'})};
+    const to=fmt(dateMs(date)+DAY);
+    const r=await get('/activity/list',token,date,to,'samples');
+    const arr=activityRows(r.data,date,to);
+    const d=arr?.find(x=>x.date===date);
+    if(d){
+      const flags=sampleFlags(d.row);
+      return {date,...flags,...(!Object.values(flags).some(Boolean)?{structure:schema(d.row)}:{})};
+    }
+    return {date,error:r.error||(arr?'Päivän tiedot puuttuvat':'Tuntematon vastausrakenne (HTTP '+r.status+')'),...(!r.error&&!arr?{structure:schema(r.data)}:{})};
   }));
-  return {year,windows:windows.length,expected:windows.reduce((n,[a,b])=>n+(dateMs(b)-dateMs(a))/DAY,0),days:dates.size,ok,errors,examples};
+  return {year,windows:windows.length,expected:windows.reduce((n,[a,b])=>n+(dateMs(b)-dateMs(a))/DAY,0),days:dates.size,ok,errors,examples,structures:[...structures]};
 }
 async function diagnoseYears(years,token,now=Date.now()){
   const out=[];
@@ -90,11 +161,13 @@ function result(rows,requested) {
   let s='<p>Alla Polarin palauttama aktiivisuustietojen saatavuus. Ei askel- tai kaloriarvoja.</p>';
   for(const r of rows){
     s+='<section><h2>'+esc(r.year)+'</h2><dl>'+row('Hakujaksot',r.ok+'/'+r.windows+' onnistui'+(r.errors.length?' · '+[...new Set(r.errors)].join(', '):''))+row('Päivälistassa olevat päivät',r.ok?r.days+' / '+r.expected+(r.ok<r.windows?' (osittainen tulos)':''):'Ei tiedossa')+'</dl>';
+    for(const shape of r.structures)s+='<p><small>Vastausrakenne: '+esc(shape)+'</small></p>';
     if(!r.examples.length)s+='<p>Ei testattavia näytepäiviä.</p>';
     for(const v of r.examples){
       s+='<h3>'+esc(v.date)+'</h3>';
       if(v.error)s+='<p>'+esc(v.error)+'</p>';
       else s+='<dl>'+row('Askelsarja',v.steps?'Saatavilla':'Ei tunnistettu')+row('Aktiivisuusluokat',v.activity?'Saatavilla':'Ei tunnistettu')+row('MET-sarja',v.met?'Saatavilla':'Ei tunnistettu')+'</dl>';
+      if(v.structure)s+='<p><small>Näytteen rakenne: '+esc(v.structure)+'</small></p>';
     }
     s+='</section>';
   }
@@ -145,4 +218,4 @@ export default {async fetch(request,env) {
   } catch { return fail('Testi keskeytyi odottamattomaan virheeseen. Aloita uudelleen.',500,true); }
 }};
 
-export {bounds,sampleFlags,diagnose,diagnoseYears};
+export {bounds,sampleFlags,diagnose,diagnoseYears,activityRows,schema};
