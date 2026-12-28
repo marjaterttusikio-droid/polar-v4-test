@@ -1,49 +1,5 @@
-POLAR V4 – VAIHE 1
-Tämä on erillinen Cloudflare Worker. Nykyisen Polar Activity Analytics PWA:n
-versioon 2.6.3 ei tule muutoksia. Tämä työkalu ei vielä tuo mittaustietoja
-sovellukseen. Se tarkistaa vuosien kattavuuden ja näytteiden saatavuuden.
-
-Käyttöönotto puhelimella:
-1. Pura ZIP. Lisää kolme ohjelmatiedostoa worker.mjs, wrangler.jsonc ja
-   package.json erilliseen GitHub-repositorioon (ei nykyisen PWA:n repositorioon).
-   Älä lataa salaisuuksia, varmuuskopioita tai Polar-dataa GitHubiin.
-   Jos erillinen V4-repositorio on jo olemassa, käytä sitä.
-2. Cloudflare Dashboard > Compute > Workers & Pages > Create application >
-   Import a Git repository (GitHub). Valitse juuri tämä erillinen repositorio.
-   Worker name: polar-v4-test, jos vapaa, tai toinen nimi, jos nimi on käytössä.
-   Deploy command: npx wrangler deploy. Jos käytät muuta nimeä, muuta myös
-   wrangler.jsonc:n name samaksi tai käytä deploy-komennossa --name UUSI-NIMI.
-   Älä valitse staattisten tiedostojen Drag/drop-julkaisua.
-   Jos nykyinen Worker on jo liitetty tähän Git-repoon, pelkkä päivitys riittää.
-3. Worker > Settings > Variables and Secrets > Add. Lisää:
-   BASE_URL = Worker URL (https://...workers.dev), ilman loppukauttaviivaa.
-   POLAR_CLIENT_ID = oma Polar AccessLink Client ID.
-   POLAR_CLIENT_SECRET = oma Polar AccessLink Client Secret (tyyppi Secret).
-   TEST_PASSWORD = oma erillinen satunnainen vähintään 32-merkkinen salasana
-   (tyyppi Secret; käytä salasananhallintaa). Älä käytä Polar-salasanaasi.
-   Valitse Deploy. Älä ota käyttöön Zero Trustia tai luottokortillista palvelua.
-   Varmista, että Observability / Logs / Traces ovat pois käytöstä.
-4. Polar AccessLinkin hallinta (https://admin.polaraccesslink.com):
-   lisää Authorization redirect URL -osoitteeksi täsmälleen oma BASE_URL
-   + /callback. Älä poista aikaisempien sovellusten paluuosoitteita.
-   V4-sovelluksen pitää sallia activity:read.
-5. Avaa Worker URL. Näytössä lukee "Polar V4 – aktiivisuushistoria", ei Hello World.
-   Valitse "Viimeiset kolme kalenterivuotta", syötä erillinen yhteyssalasana,
-   paina Yhdistä Polariin. Kirjaudu vain Polarin omalla kirjautumissivulla.
-   Näytössä näkyy yksi saatavuusraportti. Pidä sivu auki, kunnes se valmistuu.
-   Jos virhe tulee, kerro vain virheen teksti tai HTTP-numero, ei tunnuksia.
-
-Ei pysyvää Worker-tietokantaa eikä tunnisteiden tallentamista.
-OAuth-tunnisteet ja aktiivisuusnäytteet käsitellään hetkellisesti Cloudflaren
-kautta; palveluntarjoajan infrastruktuurin mahdollisia lokitietoja ei voida
-täysin taata poissa oleviksi. Raportti ei sisällä yksittäisiä mittausarvoja.
-OAuth-istunto allekirjoitetaan ja vanhenee 10 minuutissa; palvelu vaatii erillisen
-satunnaisen salasanan. Älä julkaise Secret-arvoja tai lähetä niitä chatissa.
-Jos et jatka käyttöä, poista Worker käytöstä tai poista sen salaisuudet.
-
-Testattu paikallisilla tekaistuilla rajapintavastauksilla, ei oikealla Polar-
-tilillä tai tuotantoon julkaistuna. V4:n historian todellinen kattavuus ja
-aktiivisen ajan sekä kalorimäärien laskenta on vielä selvitettävä.
-
-Lähde: https://www.polar.com/polar-api-v4/
-Cloudflare: https://developers.cloudflare.com/workers/get-started/dashboard/
+Polar V4 -lataustyökalun päivitys 1.1.1
+Korvaa vain worker.mjs GitHub-repossa polar-v4-test.
+Älä muuta wrangler.jsonc-tiedostoa, Cloudflare-salaisuuksia tai Polar-tunnuksia.
+Kuukausihaku toimii aiempaan tapaan; lisäksi JSON sisältää päivätavoitteen,
+jos Polar palauttaa sen. Pääsovellus 2.7.4 osaa lukea sen.
