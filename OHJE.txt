@@ -1,5 +1,8 @@
-Polar V4 -lataustyökalun päivitys 1.1.1
+Polar V4 -lataustyökalun päivitys 1.1.2
 Korvaa vain worker.mjs GitHub-repossa polar-v4-test.
 Älä muuta wrangler.jsonc-tiedostoa, Cloudflare-salaisuuksia tai Polar-tunnuksia.
 Kuukausihaku toimii aiempaan tapaan; lisäksi JSON sisältää päivätavoitteen,
 jos Polar palauttaa sen. Pääsovellus 2.7.4 osaa lukea sen.
+
+Korjaus: V4-pyynnössä pyydetään sekä samples että activity-target.
+Pääsovellusta ei tarvitse päivittää. Testaa elokuu 2026.

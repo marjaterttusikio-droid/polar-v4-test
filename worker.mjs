@@ -28,7 +28,7 @@ function html(title,body,{status=200,clear=false,clean=false,form=false,script='
   // Allow the same-origin form POST to carry its Origin header. Cross-origin referrers remain blocked.
   if(form) h.set('Referrer-Policy','same-origin');
   if(clear) h.set('Set-Cookie',COOKIE+'=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0');
-  return new Response(`<!doctype html><html lang="fi"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title><style nonce="${nonce}">*{box-sizing:border-box}body{font:16px/1.55 system-ui,sans-serif;background:#f0f5f5;color:#142a35;margin:0}main{max-width:640px;margin:auto;padding:24px 16px}h1{font-size:26px;line-height:1.2}section,form{background:white;border:1px solid #d5e0e0;border-radius:16px;padding:18px;margin:16px 0}label{display:block;font-weight:650;margin-top:12px}input,select,button{width:100%;font:inherit;padding:12px;margin:5px 0 12px;border-radius:8px;border:1px solid #819899}button{background:#087e68;color:white;font-weight:700;border:0}small{color:#405c65}dt{font-weight:bold}dd{margin:0 0 12px}a{color:#006d59}</style><main><small>Polar Activity Analytics · V4-aktiivisuus · 1.1.1</small><h1>${esc(title)}</h1>${body}</main>${clean?`<script nonce="${nonce}">history.replaceState(null,'','/');${script}</script>`:''}</html>`,{status,headers:h});
+  return new Response(`<!doctype html><html lang="fi"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title><style nonce="${nonce}">*{box-sizing:border-box}body{font:16px/1.55 system-ui,sans-serif;background:#f0f5f5;color:#142a35;margin:0}main{max-width:640px;margin:auto;padding:24px 16px}h1{font-size:26px;line-height:1.2}section,form{background:white;border:1px solid #d5e0e0;border-radius:16px;padding:18px;margin:16px 0}label{display:block;font-weight:650;margin-top:12px}input,select,button{width:100%;font:inherit;padding:12px;margin:5px 0 12px;border-radius:8px;border:1px solid #819899}button{background:#087e68;color:white;font-weight:700;border:0}small{color:#405c65}dt{font-weight:bold}dd{margin:0 0 12px}a{color:#006d59}</style><main><small>Polar Activity Analytics · V4-aktiivisuus · 1.1.2</small><h1>${esc(title)}</h1>${body}</main>${clean?`<script nonce="${nonce}">history.replaceState(null,'','/');${script}</script>`:''}</html>`,{status,headers:h});
 }
 const fail=(msg,status=400,clear=false)=>html('Testi ei valmistunut','<section>'+esc(msg)+'</section><p><a href="/">Palaa aloitukseen</a></p>',{status,clear,clean:clear});
 function bounds(year,now=Date.now()) {
@@ -40,7 +40,8 @@ function bounds(year,now=Date.now()) {
 }
 async function get(path,token,from,to,features) {
   const u=new URL(API+path); u.searchParams.set('from',from);u.searchParams.set('to',to);
-  if(features) u.searchParams.set('features',features);
+  // OpenAPI array query: repeated feature keys. Preserve existing single-feature requests.
+  for(const feature of (Array.isArray(features)?features:features?[features]:[]))u.searchParams.append('features',feature);
   try {
     const r=await fetch(u,{headers:{Accept:'application/json',Authorization:'Bearer '+token},redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(12000)});
     if(!r.ok) return {error:'HTTP '+r.status};
@@ -222,7 +223,7 @@ async function exportMonth(month,token,now=Date.now()){
     const chunk=range.dates.slice(i,i+4);
     const results=await Promise.all(chunk.map(async date=>{
       const to=fmt(dateMs(date)+DAY);
-      const r=await get('/activity/list',token,date,to,'samples');
+      const r=await get('/activity/list',token,date,to,['samples','activity-target']);
       if(r.error)return {date,error:r.error};
       const items=activityRows(r.data,date,to);
       if(!items)return {date,error:'Tuntematon vastausrakenne (HTTP '+r.status+')'};
