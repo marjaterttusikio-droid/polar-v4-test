@@ -28,7 +28,7 @@ function html(title,body,{status=200,clear=false,clean=false,form=false,script='
   // Allow the same-origin form POST to carry its Origin header. Cross-origin referrers remain blocked.
   if(form) h.set('Referrer-Policy','same-origin');
   if(clear) h.set('Set-Cookie',COOKIE+'=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0');
-  return new Response(`<!doctype html><html lang="fi"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title><style nonce="${nonce}">*{box-sizing:border-box}body{font:16px/1.55 system-ui,sans-serif;background:#f0f5f5;color:#142a35;margin:0}main{max-width:640px;margin:auto;padding:24px 16px}h1{font-size:26px;line-height:1.2}section,form{background:white;border:1px solid #d5e0e0;border-radius:16px;padding:18px;margin:16px 0}label{display:block;font-weight:650;margin-top:12px}input,select,button{width:100%;font:inherit;padding:12px;margin:5px 0 12px;border-radius:8px;border:1px solid #819899}button{background:#087e68;color:white;font-weight:700;border:0}small{color:#405c65}dt{font-weight:bold}dd{margin:0 0 12px}a{color:#006d59}</style><main><small>Polar Activity Analytics · V4-aktiivisuus ja harjoitukset · 1.3.3</small><h1>${esc(title)}</h1>${body}</main>${clean?`<script nonce="${nonce}">history.replaceState(null,'','/');${script}</script>`:''}</html>`,{status,headers:h});
+  return new Response(`<!doctype html><html lang="fi"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title><style nonce="${nonce}">*{box-sizing:border-box}body{font:16px/1.55 system-ui,sans-serif;background:#f0f5f5;color:#142a35;margin:0}main{max-width:640px;margin:auto;padding:24px 16px}h1{font-size:26px;line-height:1.2}section,form{background:white;border:1px solid #d5e0e0;border-radius:16px;padding:18px;margin:16px 0}label{display:block;font-weight:650;margin-top:12px}input,select,button{width:100%;font:inherit;padding:12px;margin:5px 0 12px;border-radius:8px;border:1px solid #819899}button{background:#087e68;color:white;font-weight:700;border:0}small{color:#405c65}dt{font-weight:bold}dd{margin:0 0 12px}a{color:#006d59}</style><main><small>Polar Activity Analytics · V4-aktiivisuus ja harjoitukset · 1.4.0</small><h1>${esc(title)}</h1>${body}</main>${clean?`<script nonce="${nonce}">history.replaceState(null,'','/');${script}</script>`:''}</html>`,{status,headers:h});
 }
 const fail=(msg,status=400,clear=false)=>html('Haku ei valmistunut','<section>'+esc(msg)+'</section><p><a href="/">Palaa aloitukseen</a></p>',{status,clear,clean:clear});
 function recentBounds(length,now=Date.now()) {
@@ -430,10 +430,35 @@ function recentResult(data,nonce){
   s+='</section>';
   if(data.days.length||w.sessions.length||w.sportCatalog?.entries.length){
     const b64=base64(ENC.encode(JSON.stringify(data)));
-    s+='<section><button id="download" type="button">Lataa aktiivisuus- ja harjoitusaineisto (JSON)</button><small>Tuo tiedosto Polar Activity Analyticsin Omat tiedot -näkymässä. Vanha historia säilyy. Säilytä myös aiemmat datadumpit; älä lähetä niitä GitHubiin.</small></section>';
-    s+='<script nonce="'+nonce+'">document.getElementById("download").addEventListener("click",()=>{const text=atob("'+b64+'");const bytes=Uint8Array.from(text,c=>c.charCodeAt(0));const url=URL.createObjectURL(new Blob([bytes],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="Polar_V4_'+data.from+'_'+data.to+'.json";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);});</script>';
+    s+='<section><label for="transferPassword">Erillinen siirtosalasana (20–128 ASCII-merkkiä)</label><input id="transferPassword" type="password" maxlength="128" autocomplete="off" spellcheck="false"><label for="transferConfirm">Vahvista siirtosalasana</label><input id="transferConfirm" type="password" maxlength="128" autocomplete="off" spellcheck="false"><button id="download" type="button">Salaa ja lataa V4-tiedosto</button><p id="transferStatus" role="status"></p><small>Tuo .polarv4-tiedosto pääsovelluksen versiolla 2.13.0 tai uudemmalla. Älä käytä tietokannan salasanaa. Säilytä siirtosalasana turvallisesti.</small></section>';
+    s+='<script nonce="'+nonce+'">('+encryptDownload.toString()+')("'+b64+'","Polar_V4_'+data.from+'_'+data.to+'.polarv4");</script>';
   }
   return s+'<p><a href="/">Aloita uusi manuaalinen haku</a></p>';
+}
+// Browser-only encryption; transfer password never sent back to Worker.
+function encryptDownload(base64Payload,filename){
+  const button=document.getElementById("download"),status=document.getElementById("transferStatus");
+  button.addEventListener("click",async()=>{
+    const a=document.getElementById("transferPassword"),b=document.getElementById("transferConfirm");
+    const password=a.value,confirm=b.value;a.value="";b.value="";
+    if(password!==confirm||!(/^[\x20-\x7e]{20,128}$/).test(password)||password.trim().length<20){status.textContent="Anna sama vähintään 20 merkin ASCII-salasana kahdesti.";return;}
+    button.disabled=true;status.textContent="Salataan tiedostoa…";
+    let p,plain;
+    try{
+      const enc=new TextEncoder(),format="polar-encrypted-transfer",iterations=600000;
+      const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));p=enc.encode(password);
+      const material=await crypto.subtle.importKey("raw",p,"PBKDF2",false,["deriveKey"]);
+      const key=await crypto.subtle.deriveKey({name:"PBKDF2",salt,iterations,hash:"SHA-256"},material,{name:"AES-GCM",length:256},false,["encrypt"]);
+      plain=Uint8Array.from(atob(base64Payload),c=>c.charCodeAt(0));
+      const cipher=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv,additionalData:enc.encode(format+":1:v4:"+iterations),tagLength:128},key,plain));
+      const b64=bytes=>{let str="";for(let i=0;i<bytes.length;i+=0x4000)str+=String.fromCharCode(...bytes.subarray(i,i+0x4000));return btoa(str);};
+      const envelope={format,version:1,kind:"v4",iterations,salt:b64(salt),iv:b64(iv),ciphertext:b64(cipher)};
+      const url=URL.createObjectURL(new Blob([JSON.stringify(envelope)],{type:"application/json"})),link=document.createElement("a");
+      link.href=url;link.download=filename;document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+      status.textContent="Salattu tiedosto ladattu. Sulje sivu tuonnin jälkeen.";
+    }catch(_){status.textContent="Salaus epäonnistui. Salaamatonta tiedostoa ei ladattu.";}
+    finally{if(p)p.fill(0);if(plain)plain.fill(0);button.disabled=false;}
+  });
 }
 async function streamRecent(length,token,now=Date.now()){
   const range=recentBounds(length,now),nonce=random();
@@ -479,6 +504,14 @@ export default {async fetch(request,env) {
     if(request.method==='POST'&&u.pathname==='/start') {
       if(request.headers.get('Origin')!==env.BASE_URL) return fail('Lomakkeen alkuperää ei voitu varmistaa. Avaa yhteystyökalu suoraan Chromessa ja yritä uudelleen (4010).',403);
       if(!request.headers.get('Content-Type')?.startsWith('application/x-www-form-urlencoded')) return fail('Lomakkeen tietomuoto ei kelpaa (4011).',403);
+      // Fail closed until the owner configures the Cloudflare rate-limit binding.
+      if(!env.LOGIN_RATE_LIMITER||typeof env.LOGIN_RATE_LIMITER.limit!=="function")return fail("Tiedonhaun nopeusrajoituksen asetus puuttuu.",503);
+      try{
+        const ip=request.headers.get("CF-Connecting-IP")||"unknown";
+        const key=await sign(env.TEST_PASSWORD,"login:"+ip);
+        const verdict=await env.LOGIN_RATE_LIMITER.limit({key});
+        if(!verdict.success)return fail("Liian monta kirjautumisyritystä. Odota minuutti.",429);
+      }catch(_){return fail("Nopeusrajoitus ei ole käytettävissä. Yritä myöhemmin.",503);}
       const body=await request.text(); if(body.length>8192)return fail('Lomakkeen sisältö on liian pitkä (4012).',400);
       const p=new URLSearchParams(body);
       if(!await equal(p.get('password'),env.TEST_PASSWORD))return fail('Testisalasana ei täsmää.',403);
