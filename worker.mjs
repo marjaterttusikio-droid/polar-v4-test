@@ -28,7 +28,7 @@ function html(title,body,{status=200,clear=false,clean=false,form=false,script='
   // Allow the same-origin form POST to carry its Origin header. Cross-origin referrers remain blocked.
   if(form) h.set('Referrer-Policy','same-origin');
   if(clear) h.set('Set-Cookie',COOKIE+'=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0');
-  return new Response(`<!doctype html><html lang="fi"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title><style nonce="${nonce}">*{box-sizing:border-box}body{font:16px/1.55 system-ui,sans-serif;background:#f0f5f5;color:#142a35;margin:0}main{max-width:640px;margin:auto;padding:24px 16px}h1{font-size:26px;line-height:1.2}section,form{background:white;border:1px solid #d5e0e0;border-radius:16px;padding:18px;margin:16px 0}label{display:block;font-weight:650;margin-top:12px}input,select,button{width:100%;font:inherit;padding:12px;margin:5px 0 12px;border-radius:8px;border:1px solid #819899}button{background:#087e68;color:white;font-weight:700;border:0}small{color:#405c65}dt{font-weight:bold}dd{margin:0 0 12px}a{color:#006d59}</style><main><small>Polar Activity Analytics · V4-aktiivisuus ja harjoitukset · 1.3.2</small><h1>${esc(title)}</h1>${body}</main>${clean?`<script nonce="${nonce}">history.replaceState(null,'','/');${script}</script>`:''}</html>`,{status,headers:h});
+  return new Response(`<!doctype html><html lang="fi"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title><style nonce="${nonce}">*{box-sizing:border-box}body{font:16px/1.55 system-ui,sans-serif;background:#f0f5f5;color:#142a35;margin:0}main{max-width:640px;margin:auto;padding:24px 16px}h1{font-size:26px;line-height:1.2}section,form{background:white;border:1px solid #d5e0e0;border-radius:16px;padding:18px;margin:16px 0}label{display:block;font-weight:650;margin-top:12px}input,select,button{width:100%;font:inherit;padding:12px;margin:5px 0 12px;border-radius:8px;border:1px solid #819899}button{background:#087e68;color:white;font-weight:700;border:0}small{color:#405c65}dt{font-weight:bold}dd{margin:0 0 12px}a{color:#006d59}</style><main><small>Polar Activity Analytics · V4-aktiivisuus ja harjoitukset · 1.3.3</small><h1>${esc(title)}</h1>${body}</main>${clean?`<script nonce="${nonce}">history.replaceState(null,'','/');${script}</script>`:''}</html>`,{status,headers:h});
 }
 const fail=(msg,status=400,clear=false)=>html('Haku ei valmistunut','<section>'+esc(msg)+'</section><p><a href="/">Palaa aloitukseen</a></p>',{status,clear,clean:clear});
 function recentBounds(length,now=Date.now()) {
@@ -342,23 +342,64 @@ async function fetchTraining(range,token,onProgress=()=>{},isCancelled=()=>false
 }
 // Only export the public catalogue ID and display name, never personal profile settings.
 const safeSportName=v=>typeof v==='string'&&v.trim()&&v.length<=160&&!/[\u0000-\u001f\u007f<>]/.test(v)?v.trim():null;
+// Accept only explicit catalogue wrappers, arrays and numeric keyed dictionaries.
+const sportCatalogueWrappers=new Set(['sports','sport','sportlist','sportslist','catalog','catalogue','sportcatalog','sportscatalog','data','result','items','results','content','entries','response','payload','list']);
+function sportCatalogueRows(data){
+  const found=[];let nodes=0;
+  const object=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
+  const validId=x=>{if(object(x))x=x.id;return (typeof x==='string'||Number.isSafeInteger(x))&&/^\d{1,20}$/.test(String(x))?String(x):null};
+  function row(item,key=null){
+    if(typeof item==='string'&&key)return {id:key,name:item};
+    if(!object(item))return null;
+    const id=validId(item.id??item.sportId??item.sport_id??item.identifier)??key;
+    if(!id||key&&key!==id)return null;
+    return {id,name:item.name??item.sportName??item.displayName,localizedNames:item.localizedNames??item.localized_names??item.names};
+  }
+  function walk(v,depth){
+    if(depth>5||++nodes>80)return;
+    if(Array.isArray(v)){
+      if(v.length>0&&v.length<=2000){const rows=v.map(x=>row(x));if(rows.every(Boolean))found.push(rows);}
+      return;
+    }
+    if(!object(v))return;
+    if(Object.keys(v).some(k=>['error','errors','errormessage'].includes(keyName(k))))return;
+    const entries=Object.entries(v);
+    if(entries.length&&entries.length<=2000&&entries.every(([k])=>validId(k))){
+      const rows=entries.map(([k,x])=>row(x,k));if(rows.every(Boolean))found.push(rows);return;
+    }
+    for(const [k,x] of entries)if(sportCatalogueWrappers.has(keyName(k)))walk(x,depth+1);
+  }
+  walk(data,0);
+  if(!found.length)return null;
+  const sig=rows=>JSON.stringify(rows.map(x=>[x.id,x.name,x.localizedNames]).sort((a,b)=>a[0].localeCompare(b[0])));
+  return found.every(x=>sig(x)===sig(found[0]))?found[0]:null;
+}
+function sportCatalogueShape(data){
+  if(Array.isArray(data))return 'lista, '+data.length+' alkiota';
+  if(data&&typeof data==='object'){
+    const keys=Object.keys(data),known=keys.filter(k=>sportCatalogueWrappers.has(keyName(k))).map(k=>keyName(k)+': '+(Array.isArray(data[k])?'lista '+data[k].length:data[k]&&typeof data[k]==='object'?'objekti':'muu'));
+    return 'objekti, '+keys.length+' kenttää'+(known.length?' ('+known.join(', ').slice(0,100)+')':'');
+  }
+  return 'muu vastaustyyppi';
+}
 async function fetchSportCatalog(token,isCancelled=()=>false){
   const failed=error=>({status:'failed',entries:[],error});
   if(isCancelled())return failed('Ei haettu');
   const r=await get('/sports/list',token);
-  if(r.error||!Array.isArray(r.data?.sports)||r.data.sports.length>2000)return failed(r.error||'Tuntematon lajiluettelo');
+  if(r.error)return failed(r.error);
+  const rows=sportCatalogueRows(r.data);
+  if(!rows)return failed('Tuntematon lajiluettelo (HTTP '+r.status+'): '+sportCatalogueShape(r.data));
   const entries=new Map(),conflicts=new Set();
-  for(const item of r.data.sports){
-    const id=sportId({sport:item?.id});
-    if(!id)continue;
+  for(const item of rows){
+    const id=item.id;
     const loc=item.localizedNames&&typeof item.localizedNames==='object'?Object.entries(item.localizedNames):[];
-    const nameFor=lang=>loc.filter(([k])=>k.toLowerCase().replace(/_/g,'-').split('-')[0]===lang).map(([,v])=>safeSportName(v?.longName)).find(Boolean);
+    const nameFor=lang=>loc.filter(([k])=>k.toLowerCase().replace(/_/g,'-').split('-')[0]===lang).map(([,v])=>safeSportName(typeof v==='string'?v:v?.longName??v?.name)).find(Boolean);
     const name=nameFor('fi')||nameFor('en')||safeSportName(item.name);
     if(!name||conflicts.has(id))continue;
     if(entries.has(id)&&entries.get(id)!==name){entries.delete(id);conflicts.add(id);continue}
     entries.set(id,name);
   }
-  return {status:entries.size?'ok':'failed',entries:[...entries].map(([id,name])=>({id,name})),...(!entries.size?{error:'Ei tunnistettuja lajeja'}:{})};
+  return {status:entries.size?'ok':'failed',entries:[...entries].map(([id,name])=>({id,name})),...(!entries.size?{error:'Ei tunnistettuja lajeja ('+rows.length+' tietuetta)'}:{})};
 }
 function base64(bytes){let s='';for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(s)}
 async function exportRecent(length,token,now=Date.now(),onProgress=()=>{},isCancelled=()=>false){

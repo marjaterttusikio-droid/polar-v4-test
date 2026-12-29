@@ -1,7 +1,8 @@
-Polar V4 -lataustyökalun päivitys 1.3.2
+Polar V4 -lataustyökalun päivitys 1.3.3
 
-1. Jos pääsovellus on jo versiossa 2.12.1, sitä ei tarvitse päivittää.
-   1.3.2 hakee lisäksi Polarin yleisen lajiluettelon. Edellisen version
+1. Jos pääsovellus on jo versiossa 2.12.2, sitä ei tarvitse päivittää.
+   1.3.3 käsittelee lajiluettelon vaihtoehtoisia vastausrakenteita ja
+   näyttää rakenteellisen virheen. Edellisen version
    harjoitusten päivämääräkorjaus säilyy.
 2. Korvaa vain worker.mjs GitHub-repossa polar-v4-test.
    Älä muuta wrangler.jsonc-tiedostoa, Cloudflare-salaisuuksia tai Polar-tunnuksia.
