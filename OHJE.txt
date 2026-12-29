@@ -1,31 +1,21 @@
-Polar V4 1.4.0 – VALINNAINEN tietoturvapäivitys pääsovelluksen 2.13.0 jälkeen.
+Polar V4 -lataustyökalun päivitys 1.3.3
 
-1. Päivitä ensin pääsovellus versioon 2.13.0. Se lukee sekä vanhat JSONit
-   että uudet salatut .polarv4-siirtotiedostot. Vanha Worker 1.3.3 toimii edelleen.
-2. Varmista Cloudflare-tilin 2FA, pidä POLAR_CLIENT_SECRET ja TEST_PASSWORD
-   Cloudflare Secrets -asetuksissa. Älä julkaise niitä GitHubissa.
-3. Lisää nykyiseen wrangler.jsonc-tiedostoon (älä korvaa muita asetuksia):
-   "ratelimits": [
-     {"name":"LOGIN_RATE_LIMITER","namespace_id":"21300","simple":{"limit":5,"period":60}}
-   ]
-   Käytä tilillä vapaata yksilöllistä positiivista namespace_id:tä.
-   Jos Wrangler-konfiguraatio on TOML, vastaava:
-   [[ratelimits]]
-   name = "LOGIN_RATE_LIMITER"
-   namespace_id = "21300"
-   simple = { limit = 5, period = 60 }
-   Jos käytössä on ratelimits-taulukko, lisää uusi alkio siihen.
-4. Päivitä worker.mjs. Uusi Worker ei käynnistä hakua ilman toimivaa
-   sidosta; jos julkaisu tai haku epäonnistuu, palauta 1.3.3 ja tarkista konfiguraatio.
-5. Hae tietoja 7, 14 tai 30 päivältä kuten ennen. Anna tulossivulla erillinen
-   vähintään 20 merkin siirtosalasana kahdesti. Lataa .polarv4.
-6. Tuo tiedosto Polar Activity Omat tiedot → Polar V4. Anna siirtosalasana.
-   Vanhat JSONit käytettävissä ilman salasanaa. Saman salasanan tiedostot voi tuoda yhdessä.
-7. Testaa uudelleentuonti, väärä salasana ja epäonnistunut haku.
-   Nopeusrajoitus: viisi yritystä minuutissa per IP/Cloudflare-sijainti.
-   Cloudflaren laskuri ei ole ehdottoman tarkka eikä globaali.
-8. Tarkista Cloudflare Observability: älä tallenna tarpeettomia pyyntölokeja,
-   etenkään OAuth-paluuosoitteen query-parametreja. Älä lähetä raakadataa GitHubiin.
+1. Jos pääsovellus on jo versiossa 2.12.2, sitä ei tarvitse päivittää.
+   1.3.3 käsittelee lajiluettelon vaihtoehtoisia vastausrakenteita ja
+   näyttää rakenteellisen virheen. Edellisen version
+   harjoitusten päivämääräkorjaus säilyy.
+2. Korvaa vain worker.mjs GitHub-repossa polar-v4-test.
+   Älä muuta wrangler.jsonc-tiedostoa, Cloudflare-salaisuuksia tai Polar-tunnuksia.
+3. Odota Cloudflare-julkaisua. Avaa vanha V4-yhteystyökalun osoite.
+4. Valitse 7 (oletus), 14 tai 30 päivää, anna yhteyssalasana ja kirjaudu Polariin.
+   Hyväksy myös harjoitusten lukuoikeus training_sessions:read ja uusi sports:read (lajiluettelo).
+   Jos Polar hylkää oikeuden, tarkista AccessLink-sovelluksen asetukset ja suostumus.
+   Haku kattaa päättyneet päivät Suomen ajassa. Kuluva päivä ei kuulu mukaan.
+5. Seuraa etenemistä. Lataa yhteinen JSON ja tuo se pääsovelluksen Omat tiedot
+   -kohdasta. Harjoitusten ja aktiivisuuden onnistumiset ja virheet näkyvät erikseen.
+   30 päivän haussa perustiedot haetaan koko ajalta; sykealueiden tarkennus
+   tehdään pyyntöbudjetin puitteissa enintään 17 harjoituspäivälle.
+6. Säilytä vanhat datadumpit ja salattu varmuuskopio. Älä lähetä niitä GitHubiin.
 
-Ei automaattista hakua. Tiedot käsitellään edelleen Cloudflaressa ja selaimessa
-selväkielisinä käsittelyn aikana. Vain ladattu tiedosto salataan selaimessa.
+Ei automaattisia tai ajastettuja hakuja, ei tietokantaa Cloudflaressa.
+Ei ajallista sykekäyrää eikä reittitietoja. Vanhat aktiivisuus-JSONit toimivat.
