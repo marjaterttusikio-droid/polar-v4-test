@@ -1,4 +1,4 @@
-// Polar Activity Analytics: V4-yhteyden tarkistus.
+// Polar Activity Analytics: V4-aktiivisuustietojen manuaalinen lataus.
 const API = 'https://www.polaraccesslink.com/v4/data';
 const AUTH = 'https://auth.polar.com/oauth/authorize';
 const TOKEN = 'https://auth.polar.com/oauth/token';
@@ -23,14 +23,20 @@ async function equal(a,b) {
 function headers(nonce) {
   return {'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store, private, max-age=0','Pragma':'no-cache','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','X-Robots-Tag':'noindex, nofollow','Content-Security-Policy':"default-src 'none'; style-src 'nonce-"+nonce+"'; script-src 'nonce-"+nonce+"'; form-action 'self' https://auth.polar.com; base-uri 'none'; frame-ancestors 'none'"};
 }
-function html(title,body,{status=200,clear=false,clean=false,form=false,script=''}={}) {
-  const nonce=random(), h=new Headers(headers(nonce));
+function html(title,body,{status=200,clear=false,clean=false,form=false,script='',nonce=random()}={}) {
+  const h=new Headers(headers(nonce));
   // Allow the same-origin form POST to carry its Origin header. Cross-origin referrers remain blocked.
   if(form) h.set('Referrer-Policy','same-origin');
   if(clear) h.set('Set-Cookie',COOKIE+'=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0');
-  return new Response(`<!doctype html><html lang="fi"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title><style nonce="${nonce}">*{box-sizing:border-box}body{font:16px/1.55 system-ui,sans-serif;background:#f0f5f5;color:#142a35;margin:0}main{max-width:640px;margin:auto;padding:24px 16px}h1{font-size:26px;line-height:1.2}section,form{background:white;border:1px solid #d5e0e0;border-radius:16px;padding:18px;margin:16px 0}label{display:block;font-weight:650;margin-top:12px}input,select,button{width:100%;font:inherit;padding:12px;margin:5px 0 12px;border-radius:8px;border:1px solid #819899}button{background:#087e68;color:white;font-weight:700;border:0}small{color:#405c65}dt{font-weight:bold}dd{margin:0 0 12px}a{color:#006d59}</style><main><small>Polar Activity Analytics · V4-aktiivisuus · 1.1.2</small><h1>${esc(title)}</h1>${body}</main>${clean?`<script nonce="${nonce}">history.replaceState(null,'','/');${script}</script>`:''}</html>`,{status,headers:h});
+  return new Response(`<!doctype html><html lang="fi"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title><style nonce="${nonce}">*{box-sizing:border-box}body{font:16px/1.55 system-ui,sans-serif;background:#f0f5f5;color:#142a35;margin:0}main{max-width:640px;margin:auto;padding:24px 16px}h1{font-size:26px;line-height:1.2}section,form{background:white;border:1px solid #d5e0e0;border-radius:16px;padding:18px;margin:16px 0}label{display:block;font-weight:650;margin-top:12px}input,select,button{width:100%;font:inherit;padding:12px;margin:5px 0 12px;border-radius:8px;border:1px solid #819899}button{background:#087e68;color:white;font-weight:700;border:0}small{color:#405c65}dt{font-weight:bold}dd{margin:0 0 12px}a{color:#006d59}</style><main><small>Polar Activity Analytics · V4-aktiivisuus · 1.2.0</small><h1>${esc(title)}</h1>${body}</main>${clean?`<script nonce="${nonce}">history.replaceState(null,'','/');${script}</script>`:''}</html>`,{status,headers:h});
 }
-const fail=(msg,status=400,clear=false)=>html('Testi ei valmistunut','<section>'+esc(msg)+'</section><p><a href="/">Palaa aloitukseen</a></p>',{status,clear,clean:clear});
+const fail=(msg,status=400,clear=false)=>html('Haku ei valmistunut','<section>'+esc(msg)+'</section><p><a href="/">Palaa aloitukseen</a></p>',{status,clear,clean:clear});
+function recentBounds(length,now=Date.now()) {
+  if(![7,14,30].includes(length))return null;
+  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Helsinki',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(now));
+  const end=dateMs(today), start=end-length*DAY;
+  return {from:fmt(start),to:fmt(end),dates:Array.from({length},(_,i)=>fmt(start+i*DAY))};
+}
 function bounds(year,now=Date.now()) {
   const from=Date.UTC(year,0,1), next=Date.UTC(year+1,0,1);
   // Only fully elapsed UTC days; today's incomplete data not included.
@@ -218,8 +224,13 @@ function cleanActivity(row,date){
 }
 async function exportMonth(month,token,now=Date.now()){
   const range=monthBounds(month,now); if(!range)return null;
+  const result=await fetchRange(range,token);
+  return {format:'polar-activity-v4-samples-1',month,...result};
+}
+async function fetchRange(range,token,onProgress=()=>{},isCancelled=()=>false){
   const days=[],failed=[],empty=[];
   for(let i=0;i<range.dates.length;i+=4){
+    if(isCancelled()){for(const date of range.dates.slice(i))failed.push({date,error:'Ei haettu'});break;}
     const chunk=range.dates.slice(i,i+4);
     const results=await Promise.all(chunk.map(async date=>{
       const to=fmt(dateMs(date)+DAY);
@@ -232,27 +243,64 @@ async function exportMonth(month,token,now=Date.now()){
       return {date,row:rows.length?cleanActivity(rows[0].row,date):null};
     }));
     for(const r of results){if(r.error)failed.push({date:r.date,error:r.error});else if(r.row)days.push(r.row);else empty.push(r.date)}
+    onProgress({processed:i+chunk.length,ok:days.length,empty:empty.length,failed:failed.length});
     if(failed.some(x=>['HTTP 401','HTTP 403','HTTP 429'].includes(x.error))){
       for(const date of range.dates.slice(i+chunk.length))failed.push({date,error:'Ei haettu'});break;
     }
   }
-  return {format:'polar-activity-v4-samples-1',month,expectedDays:range.dates.length,days,emptyDays:empty,failedDays:failed};
+  return {expectedDays:range.dates.length,days,emptyDays:empty,failedDays:failed};
 }
 function base64(bytes){let s='';for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(s)}
-function exportResult(data){
-  if(!data)return fail('Valittu kuukausi ei kelpaa.',400,true);
-  const availability={steps:0,met:0,classes:0};let goals=0;
+async function exportRecent(length,token,now=Date.now(),onProgress=()=>{},isCancelled=()=>false){
+  const range=recentBounds(length,now);if(!range)return null;
+  return {format:'polar-activity-v4-range-1',from:range.from,to:range.dates.at(-1),fetchedAt:new Date(now).toISOString(),...await fetchRange(range,token,onProgress,isCancelled)};
+}
+function recentResult(data,nonce){
+  const counts={steps:0,met:0,classes:0};let goals=0;
   for(const day of data.days){
-    const series=day.devices.flat();for(const k of Object.keys(availability))if(series.some(s=>s[k]&&(k!=='classes'||s[k].length)))availability[k]++;
+    const series=day.devices.flat();for(const k of Object.keys(counts))if(series.some(s=>s[k]&&(k!=='classes'||s[k].length)))counts[k]++;
     if(day.target?.minDailyMetGoal>0)goals++;
   }
-  const b64=base64(ENC.encode(JSON.stringify(data)));
-  let s='<section><h2>'+esc(data.month)+'</h2><dl><dt>Tietoja sisältävät päivät</dt><dd>'+data.days.length+' / '+data.expectedDays+'</dd><dt>Askelsarjat</dt><dd>'+availability.steps+' päivää</dd><dt>MET-sarjat</dt><dd>'+availability.met+' päivää</dd><dt>Aktiivisuusluokat</dt><dd>'+availability.classes+' päivää</dd><dt>Polarin päivätavoite</dt><dd>'+goals+' päivää</dd><dt>Ilman tunnistettuja mittauksia</dt><dd>'+data.emptyDays.length+'</dd><dt>Epäonnistuneet / keskeytyneet haut</dt><dd>'+data.failedDays.length+'</dd></dl></section>';
-  if(data.failedDays.length)s+='<p>Haku jäi osittaiseksi: '+esc([...new Set(data.failedDays.map(d=>d.error))].join(', '))+'</p>';
-  if(!data.days.length)return html('Mittauksia ei saatu',s+'<p><a href="/">Palaa ja yritä uudelleen</a></p>',{clear:true,clean:true});
-  s+='<section><button id="download" type="button">Lataa aktiivisuusaineisto</button><small>JSON sisältää valitun kuukauden aktiivisuusnäytteet ja päivätavoitteet, jos saatavilla. Ei API-tunnuksia, laitetunnisteita tai profiilitietoja. Säilytä tiedosto puhelimessa; älä lähetä sitä GitHubiin.</small></section><p><a href="/">Hae toinen kuukausi</a></p>';
-  const script="document.getElementById('download').addEventListener('click',()=>{const text=atob('"+b64+"');const bytes=Uint8Array.from(text,c=>c.charCodeAt(0));const url=URL.createObjectURL(new Blob([bytes],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='Polar_V4_"+data.month+".json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);});";
-  return html('V4-aineisto valmis',s,{clear:true,clean:true,script});
+  let s='<section><h2>'+(!data.days.length?'Mittauksia ei saatu':data.failedDays.length?'Haku osittain valmis':'Haku valmis')+'</h2><dl><dt>Tietoja sisältävät päivät</dt><dd>'+data.days.length+' / '+data.expectedDays+'</dd><dt>Askelsarjat</dt><dd>'+counts.steps+' päivää</dd><dt>MET-sarjat</dt><dd>'+counts.met+' päivää</dd><dt>Aktiivisuusluokat</dt><dd>'+counts.classes+' päivää</dd><dt>Polarin päivätavoite (lähtöarvo)</dt><dd>'+goals+' päivää</dd><dt>Ilman tunnistettuja mittauksia</dt><dd>'+data.emptyDays.length+'</dd><dt>Epäonnistuneet / keskeytyneet haut</dt><dd>'+data.failedDays.length+'</dd></dl>';
+  if(data.failedDays.length)s+='<details open><summary>Virheet ja hakematta jääneet päivät</summary><ul>'+data.failedDays.map(d=>'<li>'+esc(d.date)+' · '+esc(d.error)+'</li>').join('')+'</ul></details>';
+  if(data.emptyDays.length)s+='<details><summary>Päivät ilman tunnistettuja mittauksia</summary>'+data.emptyDays.map(esc).join(', ')+'</details>';
+  s+='</section>';
+  if(data.days.length){
+    const b64=base64(ENC.encode(JSON.stringify(data)));
+    s+='<section><button id="download" type="button">Lataa aktiivisuusaineisto (JSON)</button><small>Tuo tiedosto Polar Activity Analyticsin Omat tiedot -näkymässä. Vanha historia säilyy. Säilytä myös aiemmat datadumpit; älä lähetä niitä GitHubiin.</small></section>';
+    s+='<script nonce="'+nonce+'">document.getElementById("download").addEventListener("click",()=>{const text=atob("'+b64+'");const bytes=Uint8Array.from(text,c=>c.charCodeAt(0));const url=URL.createObjectURL(new Blob([bytes],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="Polar_V4_'+data.from+'_'+data.to+'.json";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);});</script>';
+  }
+  return s+'<p><a href="/">Aloita uusi manuaalinen haku</a></p>';
+}
+async function streamRecent(length,token,now=Date.now()){
+  const range=recentBounds(length,now),nonce=random();
+  if(!range)return fail('Valittu ajanjakso ei kelpaa.',400,true);
+  const title='Polar V4 – tiedonhaku';
+  const content='<section><h2>'+esc(range.from)+' – '+esc(range.dates.at(-1))+'</h2><label for="progress">Haun eteneminen</label><progress id="progress" max="'+length+'" value="0"></progress><p id="status" role="status" aria-live="polite">0 / '+length+' päivää käsitelty</p><p><small>Pidä sivu auki, kunnes haku valmistuu.</small></p></section><script nonce="'+nonce+'">history.replaceState(null,"","/");</script>';
+  const shell=html(title,content,{clear:true,nonce});
+  const header=await shell.text();
+  let cancelled=false;
+  const body=new ReadableStream({
+    start(controller){
+      const send=t=>{if(!cancelled)controller.enqueue(ENC.encode(t))};
+      send(header.replace(/<\/main><\/html>$/,''));
+      void (async()=>{
+        try{
+          const data=await exportRecent(length,token,now,p=>{
+            const msg=p.processed+' / '+length+' päivää käsitelty · '+p.ok+' tietoja · '+p.empty+' tyhjää · '+p.failed+' virhettä';
+            send('<script nonce="'+nonce+'">document.getElementById("progress").value='+p.processed+';document.getElementById("status").textContent='+JSON.stringify(msg)+';</script>');
+          },()=>cancelled);
+          if(cancelled)return;
+          const attempted=length-data.failedDays.filter(d=>d.error==='Ei haettu').length;
+          send('<script nonce="'+nonce+'">document.getElementById("status").textContent='+JSON.stringify(attempted+' / '+length+' päivää haettu. Haku päättynyt.')+';</script>'+recentResult(data,nonce)+'</main></html>');
+        }catch{
+          send('<section role="alert">Haku keskeytyi odottamattomaan virheeseen. Aloita uusi manuaalinen haku.</section><p><a href="/">Takaisin</a></p></main></html>');
+        }finally{if(!cancelled)controller.close()}
+      })();
+    },
+    cancel(){cancelled=true}
+  });
+  return new Response(body,{headers:shell.headers});
 }
 
 export default {async fetch(request,env) {
@@ -263,12 +311,7 @@ export default {async fetch(request,env) {
       return fail('Asetukset puuttuvat tai osoite ei täsmää. Tarkista Cloudflare-asetukset.',503);
     const redirect=env.BASE_URL+'/callback';
     if(request.method==='GET'&&u.pathname==='/') {
-      const current=new Date().getUTCFullYear();
-      const years=Array.from({length:Math.min(5,current-2022+1)},(_,i)=>current-i);
-      const months=years.flatMap(y=>Array.from({length:12},(_,i)=>y+'-'+String(12-i).padStart(2,'0'))).filter(m=>monthBounds(m));
-      const names=['tammikuu','helmikuu','maaliskuu','huhtikuu','toukokuu','kesäkuu','heinäkuu','elokuu','syyskuu','lokakuu','marraskuu','joulukuu'];
-      const options=months.map(m=>'<option value="'+m+'"'+(m==='2026-01'?' selected':'')+'>'+names[Number(m.slice(5))-1]+' '+m.slice(0,4)+'</option>').join('');
-      return html('Polar V4 – aktiivisuushistoria','<p>Valitse ladattava kuukausi tai tarkista historiatietojen saatavuus.</p><form method="post" action="/start"><label for="year">Ajanjakso</label><select id="year" name="year"><optgroup label="Lataa aktiivisuusaineisto">'+options+'</optgroup><optgroup label="Tarkista saatavuus"><option value="recent">Viimeiset kolme kalenterivuotta</option>'+years.map(y=>'<option>'+y+'</option>').join('')+'</optgroup></select><label for="password">Erillinen yhteyssalasana</label><input id="password" name="password" type="password" autocomplete="off" required maxlength="512"><button type="submit">Yhdistä Polariin</button><small>Pyydetään vain aktiivisuustietojen lukuoikeus.</small></form><p><small>Aktiivisuusnäytteet käsitellään hetkellisesti Cloudflaressa. Palvelulla ei ole tietokantaa. Nykyinen sovellus ei muutu.</small></p>',{form:true});
+      return html('Polar V4 – manuaalinen tiedonhaku','<p>Hae viimeisimmät päättyneet kalenteripäivät. Kuluva päivä ei ole mukana (Suomen aika).</p><form method="post" action="/start"><label for="length">Ajanjakso</label><select id="length" name="length"><option value="7" selected>Viimeiset 7 päivää</option><option value="14">Viimeiset 14 päivää</option><option value="30">Viimeiset 30 päivää</option></select><label for="password">Erillinen yhteyssalasana</label><input id="password" name="password" type="password" autocomplete="off" required maxlength="512"><button type="submit">Hae tiedot Polarista</button><small>Haku käynnistyy vain tästä painikkeesta ja Polarin kirjautumisen jälkeen.</small></form><p><small>Ei automaattista tai ajastettua hakua. Aineisto käsitellään hetkellisesti Cloudflaressa eikä tallenneta palvelimelle.</small></p>',{form:true});
     }
     if(request.method==='POST'&&u.pathname==='/start') {
       if(request.headers.get('Origin')!==env.BASE_URL) return fail('Lomakkeen alkuperää ei voitu varmistaa. Avaa yhteystyökalu suoraan Chromessa ja yritä uudelleen (4010).',403);
@@ -276,17 +319,17 @@ export default {async fetch(request,env) {
       const body=await request.text(); if(body.length>8192)return fail('Lomakkeen sisältö on liian pitkä (4012).',400);
       const p=new URLSearchParams(body);
       if(!await equal(p.get('password'),env.TEST_PASSWORD))return fail('Testisalasana ei täsmää.',403);
-      const yearStr=p.get('year')||'', year=Number(yearStr);
-      if(yearStr!=='recent'&&!monthBounds(yearStr)&&(!/^\d{4}$/.test(yearStr)||year<2022||year>new Date().getUTCFullYear()||!bounds(year).length))return fail('Valitse kelvollinen vuosi.');
-      const state=random(), encoded=state+'.'+yearStr+'.'+(Math.floor(Date.now()/1000)+600);
+      const length=p.get('length')||'';
+      if(!['7','14','30'].includes(length))return fail('Valitse 7, 14 tai 30 päivää.');
+      const state=random(), encoded=state+'.'+length+'.'+(Math.floor(Date.now()/1000)+600);
       const cookie=encoded+'.'+await sign(env.TEST_PASSWORD,encoded);
       const dest=new URL(AUTH);dest.search=new URLSearchParams({client_id:env.POLAR_CLIENT_ID,response_type:'code',scope:'activity:read',state,redirect_uri:redirect});
       return new Response(null,{status:303,headers:{Location:dest.href,'Set-Cookie':COOKIE+'='+cookie+'; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=600','Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});
     }
     if(request.method==='GET'&&u.pathname==='/callback') {
       const raw=(request.headers.get('Cookie')||'').split(';').map(x=>x.trim()).find(x=>x.startsWith(COOKIE+'='))?.slice(COOKIE.length+1)||'';
-      const [state,yearStr,expiry,sig,...extra]=raw.split('.');
-      if(extra.length||!state||!yearStr||!expiry||!sig||!/^[a-f0-9]{64}$/.test(state)||!(/^(?:\d{4}(?:-\d{2})?|recent)$/.test(yearStr))||!/^\d{10}$/.test(expiry)||Number(expiry)<Date.now()/1000||Number(expiry)>Date.now()/1000+600||!await equal(sig,await sign(env.TEST_PASSWORD,state+'.'+yearStr+'.'+expiry))||!await equal(u.searchParams.get('state'),state))return fail('Kirjautumisistunto puuttuu tai vanheni. Aloita uudelleen.',403,true);
+      const [state,length,expiry,sig,...extra]=raw.split('.');
+      if(extra.length||!state||!length||!expiry||!sig||!/^[a-f0-9]{64}$/.test(state)||!['7','14','30'].includes(length)||!/^\d{10}$/.test(expiry)||Number(expiry)<Date.now()/1000||Number(expiry)>Date.now()/1000+600||!await equal(sig,await sign(env.TEST_PASSWORD,state+'.'+length+'.'+expiry))||!await equal(u.searchParams.get('state'),state))return fail('Kirjautumisistunto puuttuu tai vanheni. Aloita uudelleen.',403,true);
       if(u.searchParams.has('error'))return fail('Polar ei myöntänyt oikeuksia. Tarkista V4-aktiivisuusoikeus ja suostumus.',400,true);
       const code=u.searchParams.get('code');if(!code||code.length>2048)return fail('Polarin kirjautumiskoodi puuttuu.',400,true);
       let tokenResponse;
@@ -294,12 +337,10 @@ export default {async fetch(request,env) {
       if(!tokenResponse.ok)return fail('Polarin tunnistepalvelu hylkäsi pyynnön (HTTP '+tokenResponse.status+'). Tarkista client ID, secret ja paluuosoite.',502,true);
       let token;try{token=(await tokenResponse.json()).access_token}catch{}
       if(typeof token!=='string'||!token)return fail('Polar ei palauttanut käyttötunnistetta.',502,true);
-      if(/^\d{4}-\d{2}$/.test(yearStr))return exportResult(await exportMonth(yearStr,token));
-      const current=new Date().getUTCFullYear(), years=yearStr==='recent'?[current,current-1,current-2]:[Number(yearStr)];
-      return result(await diagnoseYears(years,token),years);
+      return streamRecent(Number(length),token);
     }
     return fail('Sivua ei löydy.',404);
-  } catch { return fail('Testi keskeytyi odottamattomaan virheeseen. Aloita uudelleen.',500,true); }
+  } catch { return fail('Haku keskeytyi odottamattomaan virheeseen. Aloita uudelleen.',500,true); }
 }};
 
-export {bounds,sampleFlags,diagnose,diagnoseYears,activityRows,schema,monthBounds,cleanActivity,exportMonth,exportResult};
+export {bounds,sampleFlags,diagnose,diagnoseYears,activityRows,schema,monthBounds,cleanActivity,exportMonth,recentBounds,exportRecent,streamRecent};

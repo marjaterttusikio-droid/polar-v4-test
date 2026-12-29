@@ -1,8 +1,14 @@
-Polar V4 -lataustyökalun päivitys 1.1.2
-Korvaa vain worker.mjs GitHub-repossa polar-v4-test.
-Älä muuta wrangler.jsonc-tiedostoa, Cloudflare-salaisuuksia tai Polar-tunnuksia.
-Kuukausihaku toimii aiempaan tapaan; lisäksi JSON sisältää päivätavoitteen,
-jos Polar palauttaa sen. Pääsovellus 2.7.4 osaa lukea sen.
+Polar V4 -lataustyökalun päivitys 1.2.0
 
-Korjaus: V4-pyynnössä pyydetään sekä samples että activity-target.
-Pääsovellusta ei tarvitse päivittää. Testaa elokuu 2026.
+1. Päivitä ensin varsinainen Polar Activity Analytics versioon 2.9.0.
+2. Korvaa vain worker.mjs GitHub-repossa polar-v4-test.
+   Älä muuta wrangler.jsonc-tiedostoa, Cloudflare-salaisuuksia tai Polar-tunnuksia.
+3. Odota Cloudflare-julkaisua. Avaa vanha V4-yhteystyökalun osoite.
+4. Valitse 7 (oletus), 14 tai 30 päivää, anna yhteyssalasana ja kirjaudu Polariin.
+   Haku kattaa päättyneet päivät Suomen ajassa. Kuluva päivä ei kuulu mukaan.
+5. Seuraa etenemistä. Lataa JSON ja tuo se pääsovelluksen Omat tiedot -kohdasta.
+   Osittaisen haun onnistuneet päivät voi tuoda turvallisesti. Virheet näkyvät.
+6. Säilytä vanhat datadumpit ja salattu varmuuskopio. Älä lähetä niitä GitHubiin.
+
+Ei automaattisia tai ajastettuja hakuja. Ei tietokantaa Cloudflaressa.
+Vanhojen kuukausien JSON-tiedostojen tuonti pääsovellukseen toimii ennallaan.
