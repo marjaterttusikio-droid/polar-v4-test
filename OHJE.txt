@@ -1,6 +1,9 @@
-Polar V4 -lataustyökalun päivitys 1.3.0
+Polar V4 -lataustyökalun päivitys 1.3.1
 
-1. Päivitä ensin varsinainen Polar Activity Analytics versioon 2.12.0.
+1. Jos pääsovellus on jo versiossa 2.12.0, sitä ei tarvitse päivittää.
+   1.3.1 korjaa harjoitushaun HTTP 400 -virheen todennäköisen syyn:
+   harjoitusten ajanjakso lähetetään paikallisena ISO-päiväaikana.
+   Aktiivisuushaun päivämäärämuoto säilyy ennallaan.
 2. Korvaa vain worker.mjs GitHub-repossa polar-v4-test.
    Älä muuta wrangler.jsonc-tiedostoa, Cloudflare-salaisuuksia tai Polar-tunnuksia.
 3. Odota Cloudflare-julkaisua. Avaa vanha V4-yhteystyökalun osoite.
