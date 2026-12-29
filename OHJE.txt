@@ -1,14 +1,13 @@
-Polar V4 -lataustyökalun päivitys 1.3.1
+Polar V4 -lataustyökalun päivitys 1.3.2
 
-1. Jos pääsovellus on jo versiossa 2.12.0, sitä ei tarvitse päivittää.
-   1.3.1 korjaa harjoitushaun HTTP 400 -virheen todennäköisen syyn:
-   harjoitusten ajanjakso lähetetään paikallisena ISO-päiväaikana.
-   Aktiivisuushaun päivämäärämuoto säilyy ennallaan.
+1. Jos pääsovellus on jo versiossa 2.12.1, sitä ei tarvitse päivittää.
+   1.3.2 hakee lisäksi Polarin yleisen lajiluettelon. Edellisen version
+   harjoitusten päivämääräkorjaus säilyy.
 2. Korvaa vain worker.mjs GitHub-repossa polar-v4-test.
    Älä muuta wrangler.jsonc-tiedostoa, Cloudflare-salaisuuksia tai Polar-tunnuksia.
 3. Odota Cloudflare-julkaisua. Avaa vanha V4-yhteystyökalun osoite.
 4. Valitse 7 (oletus), 14 tai 30 päivää, anna yhteyssalasana ja kirjaudu Polariin.
-   Hyväksy myös harjoitusten lukuoikeus training_sessions:read.
+   Hyväksy myös harjoitusten lukuoikeus training_sessions:read ja uusi sports:read (lajiluettelo).
    Jos Polar hylkää oikeuden, tarkista AccessLink-sovelluksen asetukset ja suostumus.
    Haku kattaa päättyneet päivät Suomen ajassa. Kuluva päivä ei kuulu mukaan.
 5. Seuraa etenemistä. Lataa yhteinen JSON ja tuo se pääsovelluksen Omat tiedot

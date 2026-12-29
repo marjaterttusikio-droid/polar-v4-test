@@ -28,7 +28,7 @@ function html(title,body,{status=200,clear=false,clean=false,form=false,script='
   // Allow the same-origin form POST to carry its Origin header. Cross-origin referrers remain blocked.
   if(form) h.set('Referrer-Policy','same-origin');
   if(clear) h.set('Set-Cookie',COOKIE+'=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0');
-  return new Response(`<!doctype html><html lang="fi"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title><style nonce="${nonce}">*{box-sizing:border-box}body{font:16px/1.55 system-ui,sans-serif;background:#f0f5f5;color:#142a35;margin:0}main{max-width:640px;margin:auto;padding:24px 16px}h1{font-size:26px;line-height:1.2}section,form{background:white;border:1px solid #d5e0e0;border-radius:16px;padding:18px;margin:16px 0}label{display:block;font-weight:650;margin-top:12px}input,select,button{width:100%;font:inherit;padding:12px;margin:5px 0 12px;border-radius:8px;border:1px solid #819899}button{background:#087e68;color:white;font-weight:700;border:0}small{color:#405c65}dt{font-weight:bold}dd{margin:0 0 12px}a{color:#006d59}</style><main><small>Polar Activity Analytics · V4-aktiivisuus ja harjoitukset · 1.3.1</small><h1>${esc(title)}</h1>${body}</main>${clean?`<script nonce="${nonce}">history.replaceState(null,'','/');${script}</script>`:''}</html>`,{status,headers:h});
+  return new Response(`<!doctype html><html lang="fi"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title><style nonce="${nonce}">*{box-sizing:border-box}body{font:16px/1.55 system-ui,sans-serif;background:#f0f5f5;color:#142a35;margin:0}main{max-width:640px;margin:auto;padding:24px 16px}h1{font-size:26px;line-height:1.2}section,form{background:white;border:1px solid #d5e0e0;border-radius:16px;padding:18px;margin:16px 0}label{display:block;font-weight:650;margin-top:12px}input,select,button{width:100%;font:inherit;padding:12px;margin:5px 0 12px;border-radius:8px;border:1px solid #819899}button{background:#087e68;color:white;font-weight:700;border:0}small{color:#405c65}dt{font-weight:bold}dd{margin:0 0 12px}a{color:#006d59}</style><main><small>Polar Activity Analytics · V4-aktiivisuus ja harjoitukset · 1.3.2</small><h1>${esc(title)}</h1>${body}</main>${clean?`<script nonce="${nonce}">history.replaceState(null,'','/');${script}</script>`:''}</html>`,{status,headers:h});
 }
 const fail=(msg,status=400,clear=false)=>html('Haku ei valmistunut','<section>'+esc(msg)+'</section><p><a href="/">Palaa aloitukseen</a></p>',{status,clear,clean:clear});
 function recentBounds(length,now=Date.now()) {
@@ -49,8 +49,8 @@ async function get(path,token,from,to,features) {
   // Training V4 expects local ISO date-time, without a timezone suffix.
   // Daily activity still expects plain dates. End remains exclusive.
   const training=path==='/training-sessions/list';
-  u.searchParams.set('from',training?from+'T00:00:00':from);
-  u.searchParams.set('to',training?to+'T00:00:00':to);
+  if(from!==undefined)u.searchParams.set('from',training?from+'T00:00:00':from);
+  if(to!==undefined)u.searchParams.set('to',training?to+'T00:00:00':to);
   // OpenAPI array query: repeated feature keys. Preserve existing single-feature requests.
   for(const feature of (Array.isArray(features)?features:features?[features]:[]))u.searchParams.append('features',feature);
   try {
@@ -301,7 +301,7 @@ async function fetchTraining(range,token,onProgress=()=>{},isCancelled=()=>false
     rows.set(r.id,r);
   }
   result.summaryStatus=result.invalid?'partial':'ok';
-  // OAuth + at most 30 activity requests + list + details <= 49.
+  // OAuth + at most 30 activity requests + list + details + sports <= 50.
   // Summary is complete even if the free Worker limit prevents all details.
   const dates=[...new Set([...rows.values()].filter(r=>!r.hrZones).map(r=>r.date))].sort().reverse();
   const budget=Math.max(0,47-range.dates.length);
@@ -340,12 +340,34 @@ async function fetchTraining(range,token,onProgress=()=>{},isCancelled=()=>false
   result.sessions=[...rows.values()].sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
   return result;
 }
+// Only export the public catalogue ID and display name, never personal profile settings.
+const safeSportName=v=>typeof v==='string'&&v.trim()&&v.length<=160&&!/[\u0000-\u001f\u007f<>]/.test(v)?v.trim():null;
+async function fetchSportCatalog(token,isCancelled=()=>false){
+  const failed=error=>({status:'failed',entries:[],error});
+  if(isCancelled())return failed('Ei haettu');
+  const r=await get('/sports/list',token);
+  if(r.error||!Array.isArray(r.data?.sports)||r.data.sports.length>2000)return failed(r.error||'Tuntematon lajiluettelo');
+  const entries=new Map(),conflicts=new Set();
+  for(const item of r.data.sports){
+    const id=sportId({sport:item?.id});
+    if(!id)continue;
+    const loc=item.localizedNames&&typeof item.localizedNames==='object'?Object.entries(item.localizedNames):[];
+    const nameFor=lang=>loc.filter(([k])=>k.toLowerCase().replace(/_/g,'-').split('-')[0]===lang).map(([,v])=>safeSportName(v?.longName)).find(Boolean);
+    const name=nameFor('fi')||nameFor('en')||safeSportName(item.name);
+    if(!name||conflicts.has(id))continue;
+    if(entries.has(id)&&entries.get(id)!==name){entries.delete(id);conflicts.add(id);continue}
+    entries.set(id,name);
+  }
+  return {status:entries.size?'ok':'failed',entries:[...entries].map(([id,name])=>({id,name})),...(!entries.size?{error:'Ei tunnistettuja lajeja'}:{})};
+}
 function base64(bytes){let s='';for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(s)}
 async function exportRecent(length,token,now=Date.now(),onProgress=()=>{},isCancelled=()=>false){
   const range=recentBounds(length,now);if(!range)return null;
   const activity=await fetchRange(range,token,onProgress,isCancelled);
   onProgress({phase:'training',processed:0,total:null,workouts:0});
   const workoutData=await fetchTraining(range,token,onProgress,isCancelled);
+  onProgress({phase:'sports'});
+  workoutData.sportCatalog=await fetchSportCatalog(token,isCancelled);
   return {format:'polar-activity-v4-range-2',from:range.from,to:range.dates.at(-1),fetchedAt:new Date(now).toISOString(),...activity,workoutData};
 }
 function recentResult(data,nonce){
@@ -360,11 +382,12 @@ function recentResult(data,nonce){
   s+='</section>';
   const w=data.workoutData;
   s+='<section><h2>Harjoitukset</h2><dl><dt>Harjoitusten perustiedot</dt><dd>'+esc(w.summaryStatus==='ok'?'Haku valmis':w.summaryStatus==='partial'?'Osittain valmis':'Haku epäonnistui')+'</dd><dt>Harjoituksia</dt><dd>'+w.sessions.length+'</dd><dt>Sykealueajat saatavilla</dt><dd>'+w.sessions.filter(r=>r.hrZones).length+'</dd><dt>Virheelliset tai ristiriitaiset harjoitukset</dt><dd>'+w.invalid+'</dd></dl>';
+  if(w.sportCatalog)s+='<p>Polarin lajiluettelo: '+(w.sportCatalog.status==='ok'?w.sportCatalog.entries.length+' lajia':esc(w.sportCatalog.error||'Haku epäonnistui'))+'</p>';
   if(w.summaryError)s+='<p>'+esc(w.summaryError)+'</p>';
   if(w.failedDays.length)s+='<details open><summary>Harjoitusten tarkennusten virheet</summary><ul>'+w.failedDays.map(d=>'<li>'+esc(d.date)+' · '+esc(d.error)+'</li>').join('')+'</ul></details>';
   if(w.skippedDays.length)s+='<p>Sykealueiden tarkennus jäi pyyntörajan vuoksi hakematta '+w.skippedDays.length+' päivältä. Perustiedot ovat mukana: '+w.skippedDays.map(esc).join(', ')+'</p>';
   s+='</section>';
-  if(data.days.length||w.sessions.length){
+  if(data.days.length||w.sessions.length||w.sportCatalog?.entries.length){
     const b64=base64(ENC.encode(JSON.stringify(data)));
     s+='<section><button id="download" type="button">Lataa aktiivisuus- ja harjoitusaineisto (JSON)</button><small>Tuo tiedosto Polar Activity Analyticsin Omat tiedot -näkymässä. Vanha historia säilyy. Säilytä myös aiemmat datadumpit; älä lähetä niitä GitHubiin.</small></section>';
     s+='<script nonce="'+nonce+'">document.getElementById("download").addEventListener("click",()=>{const text=atob("'+b64+'");const bytes=Uint8Array.from(text,c=>c.charCodeAt(0));const url=URL.createObjectURL(new Blob([bytes],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="Polar_V4_'+data.from+'_'+data.to+'.json";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);});</script>';
@@ -386,8 +409,8 @@ async function streamRecent(length,token,now=Date.now()){
       void (async()=>{
         try{
           const data=await exportRecent(length,token,now,p=>{
-            const msg=p.phase==='training'?(p.total===null?'Haetaan harjoitusten perustiedot…':'Harjoitusten sykealueet: '+p.processed+' / '+p.total+' päivää · '+p.workouts+' harjoitusta'):p.processed+' / '+length+' päivää käsitelty · '+p.ok+' tietoja · '+p.empty+' tyhjää · '+p.failed+' virhettä';
-            send('<script nonce="'+nonce+'">document.getElementById("progress").value='+(p.phase==='training'?length:p.processed)+';document.getElementById("status").textContent='+JSON.stringify(msg)+';</script>');
+            const msg=p.phase==='sports'?'Haetaan Polarin lajiluettelo…':p.phase==='training'?(p.total===null?'Haetaan harjoitusten perustiedot…':'Harjoitusten sykealueet: '+p.processed+' / '+p.total+' päivää · '+p.workouts+' harjoitusta'):p.processed+' / '+length+' päivää käsitelty · '+p.ok+' tietoja · '+p.empty+' tyhjää · '+p.failed+' virhettä';
+            send('<script nonce="'+nonce+'">document.getElementById("progress").value='+(p.phase==='training'||p.phase==='sports'?length:p.processed)+';document.getElementById("status").textContent='+JSON.stringify(msg)+';</script>');
           },()=>cancelled);
           if(cancelled)return;
           const attempted=length-data.failedDays.filter(d=>d.error==='Ei haettu').length;
@@ -422,7 +445,7 @@ export default {async fetch(request,env) {
       if(!['7','14','30'].includes(length))return fail('Valitse 7, 14 tai 30 päivää.');
       const state=random(), encoded=state+'.'+length+'.'+(Math.floor(Date.now()/1000)+600);
       const cookie=encoded+'.'+await sign(env.TEST_PASSWORD,encoded);
-      const dest=new URL(AUTH);dest.search=new URLSearchParams({client_id:env.POLAR_CLIENT_ID,response_type:'code',scope:'activity:read training_sessions:read',state,redirect_uri:redirect});
+      const dest=new URL(AUTH);dest.search=new URLSearchParams({client_id:env.POLAR_CLIENT_ID,response_type:'code',scope:'activity:read training_sessions:read sports:read',state,redirect_uri:redirect});
       return new Response(null,{status:303,headers:{Location:dest.href,'Set-Cookie':COOKIE+'='+cookie+'; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=600','Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});
     }
     if(request.method==='GET'&&u.pathname==='/callback') {
